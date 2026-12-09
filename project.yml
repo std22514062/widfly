@@ -20,6 +20,9 @@ targets:
       - target: WidflyWidgetExtension
     entitlements:
       path: ios/Widfly/Widfly.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.widfly.shared
     info:
       path: ios/Widfly/Info.plist
       properties:
@@ -44,6 +47,9 @@ targets:
       - package: WidflyKit
     entitlements:
       path: ios/WidflyWidget/WidflyWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.widfly.shared
     info:
       path: ios/WidflyWidget/Info.plist
       properties:

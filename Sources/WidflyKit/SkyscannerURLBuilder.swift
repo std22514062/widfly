@@ -10,6 +10,7 @@ public struct SkyscannerSearchOptions: Sendable {
     public var maxDurationMinutes: Int?
     public var departureTimeFilter: TimeFilter?
     public var arrivalTimeFilter: TimeFilter?
+    public var baggage: BaggageSelection
 
     public init(
         marketHost: String = "www.skyscanner.com.tr",
@@ -19,7 +20,8 @@ public struct SkyscannerSearchOptions: Sendable {
         interactive: Bool = false,
         maxDurationMinutes: Int? = nil,
         departureTimeFilter: TimeFilter? = nil,
-        arrivalTimeFilter: TimeFilter? = nil
+        arrivalTimeFilter: TimeFilter? = nil,
+        baggage: BaggageSelection = .light
     ) {
         self.marketHost = marketHost
         self.locale = locale
@@ -29,6 +31,7 @@ public struct SkyscannerSearchOptions: Sendable {
         self.maxDurationMinutes = maxDurationMinutes
         self.departureTimeFilter = departureTimeFilter
         self.arrivalTimeFilter = arrivalTimeFilter
+        self.baggage = baggage
     }
 
     public static let turkey = SkyscannerSearchOptions()

@@ -29,6 +29,8 @@ public struct TrackedFlight: Identifiable, Codable, Equatable, Sendable {
     public var departureTimeFilter: TimeFilter?
     /// User-specified filter for arrival time.
     public var arrivalTimeFilter: TimeFilter?
+    /// User-specified baggage preferences (cabin and/or checked).
+    public var baggage: BaggageSelection?
 
     public init(
         id: UUID = UUID(),
@@ -48,7 +50,8 @@ public struct TrackedFlight: Identifiable, Codable, Equatable, Sendable {
         stopsSummary: String? = nil,
         airlineName: String? = nil,
         departureTimeFilter: TimeFilter? = nil,
-        arrivalTimeFilter: TimeFilter? = nil
+        arrivalTimeFilter: TimeFilter? = nil,
+        baggage: BaggageSelection? = nil
     ) {
         self.id = id
         self.origin = origin.uppercased()
@@ -68,6 +71,11 @@ public struct TrackedFlight: Identifiable, Codable, Equatable, Sendable {
         self.airlineName = airlineName
         self.departureTimeFilter = departureTimeFilter
         self.arrivalTimeFilter = arrivalTimeFilter
+        self.baggage = baggage
+    }
+
+    public var effectiveBaggage: BaggageSelection {
+        baggage ?? .light
     }
 
     public var routeLabel: String {

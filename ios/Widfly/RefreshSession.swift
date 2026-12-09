@@ -58,6 +58,7 @@ final class RefreshSession: Identifiable {
             options.maxDurationMinutes = flight.maxDurationMinutes
             options.departureTimeFilter = flight.departureTimeFilter
             options.arrivalTimeFilter = flight.arrivalTimeFilter
+            options.baggage = flight.effectiveBaggage
 
             var updated = flight
             do {

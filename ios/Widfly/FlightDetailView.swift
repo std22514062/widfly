@@ -123,6 +123,17 @@ struct FlightDetailView: View {
                         .lineLimit(2)
                         .minimumScaleFactor(0.85)
                 }
+
+                if let baggageLabel = flight.effectiveBaggage.compactLabel {
+                    HStack(spacing: 6) {
+                        Image(systemName: "suitcase.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.amber)
+                        Text(baggageLabel)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.mutedText)
+                    }
+                }
             }
         } else if flight.lastError != nil {
             Label {
@@ -154,6 +165,7 @@ struct FlightDetailView: View {
             || flight.arrivalTime != nil
             || flight.fetchedDurationLabel != nil
             || flight.stopsSummary != nil
+            || flight.effectiveBaggage.compactLabel != nil
     }
 
     private var timeRangeText: String {

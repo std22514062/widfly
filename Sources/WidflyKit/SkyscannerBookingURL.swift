@@ -13,11 +13,17 @@ public enum SkyscannerBookingURL {
     }
 
     public static func searchURL(for flight: TrackedFlight) -> URL {
-        SkyscannerURLBuilder.flightSearchURL(
+        var options = SkyscannerSearchOptions.turkeyInteractive
+        options.currency = flight.currencyCode
+        options.maxDurationMinutes = flight.maxDurationMinutes
+        options.departureTimeFilter = flight.departureTimeFilter
+        options.arrivalTimeFilter = flight.arrivalTimeFilter
+        options.baggage = flight.effectiveBaggage
+        return SkyscannerURLBuilder.flightSearchURL(
             origin: flight.origin,
             destination: flight.destination,
             departureDate: flight.departureDate,
-            options: .turkeyInteractive
+            options: options
         )
     }
 

@@ -69,7 +69,8 @@ final class AppModel {
         departureDate: Date,
         maxDurationMinutes: Int? = 8 * 60,
         departureTimeFilter: TimeFilter? = nil,
-        arrivalTimeFilter: TimeFilter? = nil
+        arrivalTimeFilter: TimeFilter? = nil,
+        baggage: BaggageSelection = .light
     ) -> TrackedFlight {
         let flight = TrackedFlight(
             origin: origin.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -77,7 +78,8 @@ final class AppModel {
             departureDate: departureDate,
             maxDurationMinutes: maxDurationMinutes,
             departureTimeFilter: departureTimeFilter,
-            arrivalTimeFilter: arrivalTimeFilter
+            arrivalTimeFilter: arrivalTimeFilter,
+            baggage: baggage
         )
         flights.append(flight)
         persist()

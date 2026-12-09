@@ -3,42 +3,6 @@ import Foundation
 #if canImport(WebKit)
 import WebKit
 
-// #region agent log
-enum ScrapeDebugLog {
-    private static let path = "/Users/cagataykalayci/Desktop/widfly/.cursor/debug-7aa347.log"
-
-    static func write(
-        hypothesisId: String,
-        location: String,
-        message: String,
-        data: [String: Any] = [:],
-        runId: String = "pre-fix"
-    ) {
-        var payload: [String: Any] = [
-            "sessionId": "7aa347",
-            "runId": runId,
-            "hypothesisId": hypothesisId,
-            "location": location,
-            "message": message,
-            "data": data,
-            "timestamp": Int(Date().timeIntervalSince1970 * 1000),
-        ]
-        guard JSONSerialization.isValidJSONObject(payload),
-              let json = try? JSONSerialization.data(withJSONObject: payload),
-              let line = String(data: json, encoding: .utf8) else { return }
-        let url = URL(fileURLWithPath: path)
-        if FileManager.default.fileExists(atPath: path),
-           let handle = try? FileHandle(forWritingTo: url) {
-            handle.seekToEndOfFile()
-            handle.write(Data((line + "\n").utf8))
-            try? handle.close()
-        } else {
-            try? (line + "\n").write(to: url, atomically: false, encoding: .utf8)
-        }
-    }
-}
-// #endregion
-
 public enum SkyscannerScraperError: LocalizedError {
     case webViewUnavailable
     case navigationFailed(String)
@@ -77,9 +41,6 @@ public final class SkyscannerWebScraper: NSObject {
     private var sawCaptcha = false
     private var redirectRetries = 0
     private let maxRedirectRetries = 2
-    private var pollCount = 0
-    private var scrapeOrigin = ""
-    private var scrapeDestination = ""
 
     private var effectiveTimeout: TimeInterval {
         options.interactive ? interactiveTimeout : headlessTimeout
@@ -113,23 +74,6 @@ public final class SkyscannerWebScraper: NSObject {
         self.targetURL = url
         self.sawCaptcha = false
         self.redirectRetries = 0
-        self.pollCount = 0
-        self.scrapeOrigin = origin.uppercased()
-        self.scrapeDestination = destination.uppercased()
-
-        // #region agent log
-        ScrapeDebugLog.write(
-            hypothesisId: "H4",
-            location: "SkyscannerWebScraper.fetchLowestPrice",
-            message: "scrape_started",
-            data: [
-                "origin": scrapeOrigin,
-                "destination": scrapeDestination,
-                "maxDurationMinutes": options.maxDurationMinutes as Any,
-                "url": url.absoluteString,
-            ]
-        )
-        // #endregion
 
         return try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
@@ -194,16 +138,15 @@ public final class SkyscannerWebScraper: NSObject {
     private func evaluatePage() async {
         guard let webView else { return }
         let currency = options.currency
-        pollCount += 1
-        let pollIndex = pollCount
-        let elapsed = Date().timeIntervalSince(startedAt)
 
         do {
             let script = Self.extractPriceJavaScript(
                 currency: currency,
                 maxDurationMinutes: options.maxDurationMinutes,
                 departureTimeFilter: options.departureTimeFilter?.jsToken,
-                arrivalTimeFilter: options.arrivalTimeFilter?.jsToken
+                arrivalTimeFilter: options.arrivalTimeFilter?.jsToken,
+                includeCabinBag: options.baggage.includeCabinBag,
+                includeCheckedBag: options.baggage.includeCheckedBag
             )
             let value = try await webView.evaluateJavaScript(script)
             let json = value as? String
@@ -211,32 +154,6 @@ public final class SkyscannerWebScraper: NSObject {
             let object = json.flatMap {
                 try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]
             }
-
-            // #region agent log
-            if let object {
-                ScrapeDebugLog.write(
-                    hypothesisId: "H1-H5",
-                    location: "SkyscannerWebScraper.evaluatePage",
-                    message: "poll_result",
-                    data: [
-                        "poll": pollIndex,
-                        "elapsedSec": elapsed,
-                        "route": "\(scrapeOrigin)-\(scrapeDestination)",
-                        "found": object["found"] as Any,
-                        "amount": object["amount"] as Any,
-                        "debugSource": object["debugSource"] as Any,
-                        "debugCardCount": object["debugCardCount"] as Any,
-                        "debugEligibleCount": object["debugEligibleCount"] as Any,
-                        "debugEligibleAmounts": object["debugEligibleAmounts"] as Any,
-                        "debugFallbackAmounts": object["debugFallbackAmounts"] as Any,
-                        "debugLowestBeforePick": object["debugLowestBeforePick"] as Any,
-                        "debugMedianCutoff": object["debugMedianCutoff"] as Any,
-                        "airlineName": object["airlineName"] as Any,
-                        "explicitNoFlights": object["explicitNoFlights"] as Any,
-                    ]
-                )
-            }
-            // #endregion
 
             if let object,
                object["blocked"] as? Bool == true {
@@ -255,32 +172,10 @@ public final class SkyscannerWebScraper: NSObject {
             }
 
             if let json, let result = SkyscannerPriceParser.parse(json: json, fallbackCurrency: currency) {
-                // #region agent log
-                ScrapeDebugLog.write(
-                    hypothesisId: "H4",
-                    location: "SkyscannerWebScraper.evaluatePage",
-                    message: "accepting_price",
-                    data: [
-                        "poll": pollIndex,
-                        "elapsedSec": elapsed,
-                        "route": "\(scrapeOrigin)-\(scrapeDestination)",
-                        "amount": NSDecimalNumber(decimal: result.amount).stringValue,
-                        "debugSource": object?["debugSource"] as Any,
-                        "airlineName": result.airlineName as Any,
-                    ]
-                )
-                // #endregion
                 finish(with: .success(result))
             }
         } catch {
-            // #region agent log
-            ScrapeDebugLog.write(
-                hypothesisId: "H4",
-                location: "SkyscannerWebScraper.evaluatePage",
-                message: "poll_js_error",
-                data: ["poll": pollIndex, "error": error.localizedDescription]
-            )
-            // #endregion
+            // Ignore transient JS errors; polling will retry.
         }
     }
 
@@ -302,18 +197,24 @@ public final class SkyscannerWebScraper: NSObject {
         currency: String,
         maxDurationMinutes: Int?,
         departureTimeFilter: String?,
-        arrivalTimeFilter: String?
+        arrivalTimeFilter: String?,
+        includeCabinBag: Bool,
+        includeCheckedBag: Bool
     ) -> String {
         let safeCurrency = currency.replacingOccurrences(of: "'", with: "")
         let maxValue = maxDurationMinutes.map(String.init) ?? "0"
         let depFilter = departureTimeFilter ?? ""
         let arrFilter = arrivalTimeFilter ?? ""
+        let wantCabin = includeCabinBag ? "true" : "false"
+        let wantChecked = includeCheckedBag ? "true" : "false"
         return """
     (function() {
       var currency = '\(safeCurrency)';
       var maxMinutes = \(maxValue);
       var depFilter = '\(depFilter)';
       var arrFilter = '\(arrFilter)';
+      var wantCabinBag = \(wantCabin);
+      var wantCheckedBag = \(wantChecked);
 
       function timeMatches(timeStr, filterToken) {
         if (!filterToken) return true;
@@ -440,42 +341,18 @@ public final class SkyscannerWebScraper: NSObject {
       }
 
       function pickBestEligible(eligible) {
-        if (!eligible.length) return { best: null, debug: {} };
+        if (!eligible.length) return null;
         eligible.sort(function(a, b) { return a.amount - b.amount; });
-        if (eligible.length === 1) {
-          return {
-            best: eligible[0],
-            debug: {
-              debugEligibleAmounts: [eligible[0].amount],
-              debugLowestBeforePick: eligible[0].amount,
-              debugMedianCutoff: null,
-              debugPickAdjusted: false
-            }
-          };
-        }
+        if (eligible.length === 1) return eligible[0];
         var amounts = eligible.map(function(e) { return e.amount; }).sort(function(a, b) { return a - b; });
         var median = amounts[Math.floor(amounts.length / 2)];
         var cutoff = median * 0.68;
-        var picked = eligible[0];
-        var adjusted = false;
         if (eligible[0].amount < cutoff) {
           for (var i = 0; i < eligible.length; i++) {
-            if (eligible[i].amount >= cutoff) {
-              picked = eligible[i];
-              adjusted = true;
-              break;
-            }
+            if (eligible[i].amount >= cutoff) return eligible[i];
           }
         }
-        return {
-          best: picked,
-          debug: {
-            debugEligibleAmounts: amounts,
-            debugLowestBeforePick: eligible[0].amount,
-            debugMedianCutoff: cutoff,
-            debugPickAdjusted: adjusted
-          }
-        };
+        return eligible[0];
       }
 
       // Matches "4 sa. 36 dk.", "4 sa 36 dk", "4 saat 36 dakika", "7h 30m".
@@ -497,6 +374,33 @@ public final class SkyscannerWebScraper: NSObject {
 
       if (/captcha|robot|px-captcha|are you a person/i.test(body)) {
         return JSON.stringify({ found: false, blocked: true });
+      }
+
+      if (wantCabinBag || wantCheckedBag) {
+        function toggleBaggageControl(rx) {
+          var candidates = document.querySelectorAll('input[type="checkbox"], button[role="checkbox"], label');
+          for (var c = 0; c < candidates.length; c++) {
+            var el = candidates[c];
+            var container = el.tagName === 'INPUT' ? (el.closest('label') || el.parentElement) : el;
+            var labelText = ((container && container.textContent) || el.getAttribute('aria-label') || '').trim();
+            if (!labelText || labelText.length > 80 || !rx.test(labelText)) continue;
+            var input = el.tagName === 'INPUT' ? el : (el.querySelector && el.querySelector('input[type="checkbox"]'));
+            if (input) {
+              if (!input.checked) { input.click(); return true; }
+              return false;
+            }
+            var pressed = el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-pressed') === 'true';
+            if (!pressed && el.tagName === 'BUTTON') { el.click(); return true; }
+            return false;
+          }
+          return false;
+        }
+        var toggled = false;
+        if (wantCabinBag) toggled = toggleBaggageControl(/kabin\\s*bagaj|el\\s*bagaj|cabin\\s*bag/i) || toggled;
+        if (wantCheckedBag) toggled = toggleBaggageControl(/kayıtlı\\s*bagaj|uçak\\s*altı|checked\\s*bag|hold\\s*luggage/i) || toggled;
+        if (toggled) {
+          return JSON.stringify({ found: false, appliedBaggage: true });
+        }
       }
 
       // Detect "ticket card" leaf containers: elements whose textContent has
@@ -631,17 +535,8 @@ public final class SkyscannerWebScraper: NSObject {
       }
 
       if (eligible.length) {
-        var pick = pickBestEligible(eligible);
-        var best = pick.best;
+        var best = pickBestEligible(eligible);
         best.found = true;
-        best.debugSource = 'eligible';
-        best.debugCardCount = cards.length;
-        best.debugStrictCount = strictCards.length;
-        best.debugEligibleCount = eligible.length;
-        best.debugEligibleAmounts = pick.debug.debugEligibleAmounts;
-        best.debugLowestBeforePick = pick.debug.debugLowestBeforePick;
-        best.debugMedianCutoff = pick.debug.debugMedianCutoff;
-        best.debugPickAdjusted = pick.debug.debugPickAdjusted;
         delete best.cardIndex;
         return JSON.stringify(best);
       }
@@ -657,32 +552,21 @@ public final class SkyscannerWebScraper: NSObject {
           return JSON.stringify({
             found: true,
             amount: fbBest,
-            currency: currency,
-            debugSource: 'fallback_cards',
-            debugCardCount: cards.length,
-            debugStrictCount: strictCards.length,
-            debugEligibleCount: 0,
-            debugFallbackAmounts: fallbackAmounts
+            currency: currency
           });
         }
       }
 
       var root = resultsRoot();
       var scopedPrimary = primaryPriceFromText(root ? (root.innerText || '') : body);
-      var scopedFrom = 'scoped_primary';
       if (scopedPrimary === null) {
         scopedPrimary = primaryPriceFromText(body);
-        scopedFrom = 'body_primary';
       }
       if (scopedPrimary !== null) {
         return JSON.stringify({
           found: true,
           amount: scopedPrimary,
-          currency: currency,
-          debugSource: scopedFrom,
-          debugCardCount: cards.length,
-          debugStrictCount: strictCards.length,
-          debugEligibleCount: 0
+          currency: currency
         });
       }
 
