@@ -23,7 +23,7 @@ A page can have a `NAME.json` next to `NAME.html`. Every key is optional:
 ```
 
 `expectedStatus` is one of `found`, `blocked`, `noMatch.filters`, `noMatch.noFlights`,
-`noMatch.baggageUnavailable`, `applyingBaggage` or `notReady`. Without a `.json`, the page
+`noMatch.baggageUnavailable` or `notReady`. Without a `.json`, the page
 only has to be recognized.
 
 ## Not committed by default

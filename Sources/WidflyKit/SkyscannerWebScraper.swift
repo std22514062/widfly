@@ -350,34 +350,16 @@ public final class SkyscannerWebScraper: NSObject {
         return JSON.stringify({ status: 'blocked', found: false });
       }
 
-      // 'clicked': we just checked it; 'checked': already on; 'missing': no such control.
+      // Baggage is applied through the search address (fare-attributes). If a redirect
+      // dropped it, the results ignore the baggage choice, so they must not be used.
       var baggageMissing = false;
       if (wantCabinBag || wantCheckedBag) {
-        function toggleBaggageControl(rx) {
-          var candidates = document.querySelectorAll('input[type="checkbox"], button[role="checkbox"], label');
-          for (var c = 0; c < candidates.length; c++) {
-            var el = candidates[c];
-            var container = el.tagName === 'INPUT' ? (el.closest('label') || el.parentElement) : el;
-            var labelText = ((container && container.textContent) || el.getAttribute('aria-label') || '').trim();
-            if (!labelText || labelText.length > 80 || !rx.test(labelText)) continue;
-            var input = el.tagName === 'INPUT' ? el : (el.querySelector && el.querySelector('input[type="checkbox"]'));
-            if (input) {
-              if (!input.checked) { input.click(); return 'clicked'; }
-              return 'checked';
-            }
-            var pressed = el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-pressed') === 'true';
-            if (pressed) return 'checked';
-            if (el.tagName === 'BUTTON') { el.click(); return 'clicked'; }
-          }
-          return 'missing';
-        }
-        var bagStates = [];
-        if (wantCabinBag) bagStates.push(toggleBaggageControl(/kabin\\s*bagaj|el\\s*bagaj|cabin\\s*bag/i));
-        if (wantCheckedBag) bagStates.push(toggleBaggageControl(/kayıtlı\\s*bagaj|uçak\\s*altı|checked\\s*bag|hold\\s*luggage/i));
-        if (bagStates.indexOf('clicked') >= 0) {
-          return JSON.stringify({ status: 'applyingBaggage', found: false });
-        }
-        baggageMissing = bagStates.indexOf('missing') >= 0;
+        var applied = [];
+        try {
+          applied = (new URL(window.location.href).searchParams.get('fare-attributes') || '').split(',');
+        } catch (e) { applied = []; }
+        if (wantCabinBag && applied.indexOf('cabin-bag') < 0) baggageMissing = true;
+        if (wantCheckedBag && applied.indexOf('checked-bag') < 0) baggageMissing = true;
       }
 
       // Detect "ticket card" leaf containers: elements whose textContent has

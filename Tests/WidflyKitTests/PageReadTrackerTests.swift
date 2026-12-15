@@ -34,7 +34,7 @@ final class PageReadTrackerTests: XCTestCase {
     func testNoMatchClockRestartsAfterOtherStatus() {
         var tracker = tracker()
         XCTAssertEqual(tracker.decide(.noMatch(.filters), at: at(2)), .keepPolling)
-        XCTAssertEqual(tracker.decide(.applyingBaggage, at: at(6)), .keepPolling)
+        XCTAssertEqual(tracker.decide(.notReady, at: at(6)), .keepPolling)
         XCTAssertEqual(tracker.decide(.noMatch(.filters), at: at(8)), .keepPolling)
         XCTAssertEqual(tracker.decide(.noMatch(.filters), at: at(12)), .keepPolling)
         XCTAssertEqual(tracker.decide(.noMatch(.filters), at: at(16)), .fail(.priceNotFound))

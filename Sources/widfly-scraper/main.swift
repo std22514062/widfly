@@ -11,10 +11,11 @@ func run() async {
     guard args.count >= 3 else {
         fputs(
             """
-            Usage:   widfly-scraper <ORIGIN> <DESTINATION> <YYYY-MM-DD> [--headless] [--max-hours N] [--save-page PATH]
+            Usage:   widfly-scraper <ORIGIN> <DESTINATION> <YYYY-MM-DD> [--headless] [--max-hours N] [--cabin-bag] [--checked-bag] [--save-page PATH]
             Example: widfly-scraper IST AMS 2026-06-15
                      widfly-scraper IST AMS 2026-06-15 --max-hours 8
                      widfly-scraper IST AMS 2026-06-15 --headless --max-hours 10
+                     widfly-scraper IST AMS 2026-06-15 --cabin-bag
                      widfly-scraper IST AMS 2026-06-15 --save-page ~/Desktop/ist-ams.html
 
             --save-page writes the results page, without scripts, to PATH after the
@@ -59,6 +60,10 @@ func run() async {
     var options = SkyscannerSearchOptions.turkey
     options.interactive = !headless
     options.maxDurationMinutes = maxHours > 0 ? Int(maxHours * 60) : nil
+    options.baggage = BaggageSelection(
+        includeCabinBag: args.contains("--cabin-bag"),
+        includeCheckedBag: args.contains("--checked-bag")
+    )
 
     let scraper = SkyscannerWebScraper()
     var window: NSWindow?

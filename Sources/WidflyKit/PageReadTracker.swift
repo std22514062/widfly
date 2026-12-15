@@ -62,9 +62,6 @@ public struct PageReadTracker {
             noMatchSince = since
             guard now.timeIntervalSince(since) >= noMatchHold else { return .keepPolling }
             return .fail(reason == .baggageUnavailable ? .baggageFilterUnavailable : .priceNotFound)
-        case .applyingBaggage:
-            noMatchSince = nil
-            return .keepPolling
         case .notReady:
             noMatchSince = nil
             guard let loadedAt = targetLoadedAt else { return .keepPolling }

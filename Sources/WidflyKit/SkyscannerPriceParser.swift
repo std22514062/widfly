@@ -39,8 +39,6 @@ public enum PageReadStatus: Equatable, Sendable {
     case blocked
     /// The results are there, but none can be used.
     case noMatch(NoMatchReason)
-    /// The script just clicked a baggage filter; results will reload.
-    case applyingBaggage
     /// No result cards are recognizable yet.
     case notReady
 }
@@ -50,7 +48,7 @@ public enum NoMatchReason: String, Equatable, Sendable {
     case filters
     /// The page says there are no flights.
     case noFlights
-    /// The route asks for baggage, but the page has no matching baggage filter.
+    /// The route asks for baggage, but the page wasn't loaded with that baggage filter.
     case baggageUnavailable
 }
 
@@ -66,8 +64,6 @@ public enum SkyscannerPriceParser {
             return parse(json: json, fallbackCurrency: fallbackCurrency).map(PageReadStatus.found) ?? .notReady
         case "blocked":
             return .blocked
-        case "applyingBaggage":
-            return .applyingBaggage
         case "noMatch":
             let reason = (object["reason"] as? String).flatMap(NoMatchReason.init(rawValue:)) ?? .filters
             return .noMatch(reason)

@@ -24,10 +24,10 @@ final class PageScriptHarness: NSObject, WKNavigationDelegate {
         webView.navigationDelegate = self
     }
 
-    func load(html: String) async throws {
+    func load(html: String, baseURL: URL? = nil) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             loadContinuation = continuation
-            webView.loadHTMLString(html, baseURL: nil)
+            webView.loadHTMLString(html, baseURL: baseURL)
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
                 self?.resumeLoad(with: .failure(PageScriptHarnessError.loadTimedOut))

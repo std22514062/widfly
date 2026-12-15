@@ -55,8 +55,19 @@ final class PageScriptFixtureTests: XCTestCase {
         return SkyscannerPriceParser.parseStatus(json: json ?? "", fallbackCurrency: options.currency)
     }
 
-    private func status(of html: String, _ options: SkyscannerSearchOptions) async throws -> PageReadStatus {
-        try await harness.load(html: html)
+    private let departure = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2027, month: 1, day: 20, hour: 12))!
+
+    private func searchURL(_ options: SkyscannerSearchOptions) -> URL {
+        SkyscannerURLBuilder.flightSearchURL(origin: "IST", destination: "AMS", departureDate: departure, options: options)
+    }
+
+    /// Loads the page at the address the app would open for `loadedAt` (default: the same options).
+    private func status(
+        of html: String,
+        _ options: SkyscannerSearchOptions,
+        loadedAt: SkyscannerSearchOptions? = nil
+    ) async throws -> PageReadStatus {
+        try await harness.load(html: html, baseURL: searchURL(loadedAt ?? options))
         return try await runScript(options)
     }
 
@@ -98,21 +109,23 @@ final class PageScriptFixtureTests: XCTestCase {
         XCTAssertEqual(foundResult(status)?.amount, 9800)
     }
 
-    func testMissingBaggageControlIsNoMatch() async throws {
-        let status = try await status(of: page(card()), options(baggage: BaggageSelection(includeCabinBag: true)))
+    func testBaggageInAddressIsAccepted() async throws {
+        let both = options(baggage: BaggageSelection(includeCabinBag: true, includeCheckedBag: true))
+        let status = try await status(of: page(card()), both)
+        XCTAssertEqual(foundResult(status)?.amount, 3139)
+    }
+
+    func testBaggageMissingFromAddressIsNoMatch() async throws {
+        let cabin = options(baggage: BaggageSelection(includeCabinBag: true))
+        let status = try await status(of: page(card()), cabin, loadedAt: options())
         XCTAssertEqual(status, .noMatch(.baggageUnavailable))
     }
 
-    func testUncheckedBaggageControlIsClicked() async throws {
-        let html = page(#"<label><input type="checkbox"> Kabin bagajı</label>"# + card())
-        let cabin = options(baggage: BaggageSelection(includeCabinBag: true))
-
-        let first = try await status(of: html, cabin)
-        XCTAssertEqual(first, .applyingBaggage)
-
-        // The control is checked now; running again reads the (re-filtered) results.
-        let second = try await runScript(cabin)
-        XCTAssertEqual(foundResult(second)?.amount, 3139)
+    func testPartialBaggageInAddressIsNoMatch() async throws {
+        let both = options(baggage: BaggageSelection(includeCabinBag: true, includeCheckedBag: true))
+        let cabinOnly = options(baggage: BaggageSelection(includeCabinBag: true))
+        let status = try await status(of: page(card()), both, loadedAt: cabinOnly)
+        XCTAssertEqual(status, .noMatch(.baggageUnavailable))
     }
 
     func testNoFlightsMessageIsNoMatch() async throws {

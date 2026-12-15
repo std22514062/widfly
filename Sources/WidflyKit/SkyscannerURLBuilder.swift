@@ -66,7 +66,18 @@ public enum SkyscannerURLBuilder {
       URLQueryItem(name: "currency", value: options.currency),
       URLQueryItem(name: "locale", value: options.locale),
     ]
+    if let fareAttributes = fareAttributes(for: options.baggage) {
+      components.queryItems?.append(URLQueryItem(name: "fare-attributes", value: fareAttributes))
+    }
     return components.url ?? URL(string: "https://www.skyscanner.com.tr/")!
+  }
+
+  /// Skyscanner's baggage filter, as its own filter panel writes it into the address.
+  static func fareAttributes(for baggage: BaggageSelection) -> String? {
+    var tokens: [String] = []
+    if baggage.includeCheckedBag { tokens.append("checked-bag") }
+    if baggage.includeCabinBag { tokens.append("cabin-bag") }
+    return tokens.isEmpty ? nil : tokens.joined(separator: ",")
   }
 
   private static func sanitizeIATACode(_ raw: String) -> String {

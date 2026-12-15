@@ -42,15 +42,17 @@ final class CapturedPageTests: XCTestCase {
                 includeCheckedBag: sidecar?.checkedBag ?? false
             )
 
-            try await harness.load(html: String(contentsOf: pageURL, encoding: .utf8))
-            let script = SkyscannerWebScraper.extractPriceJavaScript(options: options)
-            var status = PageReadStatus.notReady
-            // Clicking a baggage filter reports applyingBaggage once; read again after it.
-            for _ in 0..<3 {
-                let json = try await harness.evaluate(script) as? String
-                status = SkyscannerPriceParser.parseStatus(json: json ?? "", fallbackCurrency: options.currency)
-                if status != .applyingBaggage { break }
-            }
+            // Load the page at the address the app would have opened for these options,
+            // so the baggage check sees the same fare-attributes the live page had.
+            let address = SkyscannerURLBuilder.flightSearchURL(
+                origin: "IST",
+                destination: "AMS",
+                departureDate: Date(timeIntervalSince1970: 1_800_000_000),
+                options: options
+            )
+            try await harness.load(html: String(contentsOf: pageURL, encoding: .utf8), baseURL: address)
+            let json = try await harness.evaluate(SkyscannerWebScraper.extractPriceJavaScript(options: options)) as? String
+            let status = SkyscannerPriceParser.parseStatus(json: json ?? "", fallbackCurrency: options.currency)
 
             XCTAssertNotEqual(status, .notReady, "\(name): page was not recognized")
             if let expected = sidecar?.expectedStatus {
@@ -71,7 +73,6 @@ final class CapturedPageTests: XCTestCase {
         case .found: return "found"
         case .blocked: return "blocked"
         case .noMatch(let reason): return "noMatch.\(reason.rawValue)"
-        case .applyingBaggage: return "applyingBaggage"
         case .notReady: return "notReady"
         }
     }
