@@ -1,7 +1,11 @@
 .DS_Store
 .build/
 .swiftpm/
+.cursor/
 DerivedData/
 *.xcodeproj
 *.xcworkspace
 xcuserdata/
+*.log
+designs/
+graphify-out/
