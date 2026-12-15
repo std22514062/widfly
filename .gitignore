@@ -9,3 +9,5 @@ xcuserdata/
 *.log
 designs/
 graphify-out/
+Tests/Fixtures/Captured/*
+!Tests/Fixtures/Captured/README.md
