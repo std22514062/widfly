@@ -1,6 +1,6 @@
 import Foundation
 
-public struct SkyscannerPriceResult: Sendable {
+public struct SkyscannerPriceResult: Equatable, Sendable {
     public var amount: Decimal
     public var currency: String
     public var bookingURL: String?
@@ -31,7 +31,51 @@ public struct SkyscannerPriceResult: Sendable {
     }
 }
 
+/// What the price script saw on the page during one poll.
+public enum PageReadStatus: Equatable, Sendable {
+    /// A result card matched the route's filters.
+    case found(SkyscannerPriceResult)
+    /// A captcha or bot check is showing.
+    case blocked
+    /// The results are there, but none can be used.
+    case noMatch(NoMatchReason)
+    /// The script just clicked a baggage filter; results will reload.
+    case applyingBaggage
+    /// No result cards are recognizable yet.
+    case notReady
+}
+
+public enum NoMatchReason: String, Equatable, Sendable {
+    /// Results exist, but none matches the duration or time filters.
+    case filters
+    /// The page says there are no flights.
+    case noFlights
+    /// The route asks for baggage, but the page has no matching baggage filter.
+    case baggageUnavailable
+}
+
 public enum SkyscannerPriceParser {
+    /// Reads the JSON the price script returns. Unknown or malformed input means not ready.
+    public static func parseStatus(json: String, fallbackCurrency: String = "TRY") -> PageReadStatus {
+        guard let data = json.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return .notReady
+        }
+        switch object["status"] as? String {
+        case "found":
+            return parse(json: json, fallbackCurrency: fallbackCurrency).map(PageReadStatus.found) ?? .notReady
+        case "blocked":
+            return .blocked
+        case "applyingBaggage":
+            return .applyingBaggage
+        case "noMatch":
+            let reason = (object["reason"] as? String).flatMap(NoMatchReason.init(rawValue:)) ?? .filters
+            return .noMatch(reason)
+        default:
+            return .notReady
+        }
+    }
+
     /// Parses JSON returned from in-page JavaScript extraction.
     public static func parse(json: String, fallbackCurrency: String = "TRY") -> SkyscannerPriceResult? {
         guard let data = json.data(using: .utf8) else { return nil }

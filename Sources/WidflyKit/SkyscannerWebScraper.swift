@@ -140,39 +140,20 @@ public final class SkyscannerWebScraper: NSObject {
         let currency = options.currency
 
         do {
-            let script = Self.extractPriceJavaScript(
-                currency: currency,
-                maxDurationMinutes: options.maxDurationMinutes,
-                departureTimeFilter: options.departureTimeFilter?.jsToken,
-                arrivalTimeFilter: options.arrivalTimeFilter?.jsToken,
-                includeCabinBag: options.baggage.includeCabinBag,
-                includeCheckedBag: options.baggage.includeCheckedBag
-            )
-            let value = try await webView.evaluateJavaScript(script)
-            let json = value as? String
-
-            let object = json.flatMap {
-                try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]
-            }
-
-            if let object,
-               object["blocked"] as? Bool == true {
+            let script = Self.extractPriceJavaScript(options: options)
+            let json = try await webView.evaluateJavaScript(script) as? String
+            switch SkyscannerPriceParser.parseStatus(json: json ?? "", fallbackCurrency: currency) {
+            case .found(let result):
+                finish(with: .success(result))
+            case .blocked:
+                // In interactive mode, keep polling so the user can solve the challenge.
                 if !options.interactive {
                     finish(with: .failure(SkyscannerScraperError.captchaOrBlocked))
-                    return
                 }
-                // In interactive mode, keep polling so user can solve the challenge.
-            }
-
-            if let object, let found = object["found"] as? Bool, !found {
-                if object["explicitNoFlights"] as? Bool == true {
-                    finish(with: .failure(SkyscannerScraperError.priceNotFound))
-                    return
-                }
-            }
-
-            if let json, let result = SkyscannerPriceParser.parse(json: json, fallbackCurrency: currency) {
-                finish(with: .success(result))
+            case .noMatch:
+                finish(with: .failure(SkyscannerScraperError.priceNotFound))
+            case .applyingBaggage, .notReady:
+                break
             }
         } catch {
             // Ignore transient JS errors; polling will retry.
@@ -201,6 +182,17 @@ public final class SkyscannerWebScraper: NSObject {
         return raw
             .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
             .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
+    }
+
+    static func extractPriceJavaScript(options: SkyscannerSearchOptions) -> String {
+        extractPriceJavaScript(
+            currency: options.currency,
+            maxDurationMinutes: options.maxDurationMinutes,
+            departureTimeFilter: options.departureTimeFilter?.jsToken,
+            arrivalTimeFilter: options.arrivalTimeFilter?.jsToken,
+            includeCabinBag: options.baggage.includeCabinBag,
+            includeCheckedBag: options.baggage.includeCheckedBag
+        )
     }
 
     private static func extractPriceJavaScript(
@@ -318,26 +310,6 @@ public final class SkyscannerWebScraper: NSObject {
         return prs[0];
       }
 
-      function primaryPriceFromText(text) {
-        var linePrices = pricesFromLines(text);
-        if (linePrices.length) return primaryPriceFromPrices(linePrices);
-        return primaryPriceFromPrices(allParsedPrices(text));
-      }
-
-      function resultsRoot() {
-        var selectors = [
-          '[data-testid="dayview-root"]',
-          '[class*="DayView"]',
-          '[class*="day-view"]',
-          'main'
-        ];
-        for (var i = 0; i < selectors.length; i++) {
-          var el = document.querySelector(selectors[i]);
-          if (el) return el;
-        }
-        return document.body;
-      }
-
       function cardPrimaryPrice(el) {
         if (!el) return null;
         var node = el;
@@ -386,9 +358,11 @@ public final class SkyscannerWebScraper: NSObject {
       var body = document.body ? document.body.innerText : '';
 
       if (/captcha|robot|px-captcha|are you a person/i.test(body)) {
-        return JSON.stringify({ found: false, blocked: true });
+        return JSON.stringify({ status: 'blocked', found: false });
       }
 
+      // 'clicked': we just checked it; 'checked': already on; 'missing': no such control.
+      var baggageMissing = false;
       if (wantCabinBag || wantCheckedBag) {
         function toggleBaggageControl(rx) {
           var candidates = document.querySelectorAll('input[type="checkbox"], button[role="checkbox"], label');
@@ -399,21 +373,22 @@ public final class SkyscannerWebScraper: NSObject {
             if (!labelText || labelText.length > 80 || !rx.test(labelText)) continue;
             var input = el.tagName === 'INPUT' ? el : (el.querySelector && el.querySelector('input[type="checkbox"]'));
             if (input) {
-              if (!input.checked) { input.click(); return true; }
-              return false;
+              if (!input.checked) { input.click(); return 'clicked'; }
+              return 'checked';
             }
             var pressed = el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-pressed') === 'true';
-            if (!pressed && el.tagName === 'BUTTON') { el.click(); return true; }
-            return false;
+            if (pressed) return 'checked';
+            if (el.tagName === 'BUTTON') { el.click(); return 'clicked'; }
           }
-          return false;
+          return 'missing';
         }
-        var toggled = false;
-        if (wantCabinBag) toggled = toggleBaggageControl(/kabin\\s*bagaj|el\\s*bagaj|cabin\\s*bag/i) || toggled;
-        if (wantCheckedBag) toggled = toggleBaggageControl(/kayıtlı\\s*bagaj|uçak\\s*altı|checked\\s*bag|hold\\s*luggage/i) || toggled;
-        if (toggled) {
-          return JSON.stringify({ found: false, appliedBaggage: true });
+        var bagStates = [];
+        if (wantCabinBag) bagStates.push(toggleBaggageControl(/kabin\\s*bagaj|el\\s*bagaj|cabin\\s*bag/i));
+        if (wantCheckedBag) bagStates.push(toggleBaggageControl(/kayıtlı\\s*bagaj|uçak\\s*altı|checked\\s*bag|hold\\s*luggage/i));
+        if (bagStates.indexOf('clicked') >= 0) {
+          return JSON.stringify({ status: 'applyingBaggage', found: false });
         }
+        baggageMissing = bagStates.indexOf('missing') >= 0;
       }
 
       // Detect "ticket card" leaf containers: elements whose textContent has
@@ -552,54 +527,28 @@ public final class SkyscannerWebScraper: NSObject {
         });
       }
 
+      // Never fall back to a price that ignored the filters or came from outside a result card.
+      if (!cards.length) {
+        var noFlightsRx = /maalesef|üzgünüz|bulamadık|no\\s*flights|couldn'?t\\s*find|0\\s*sonuç|0\\s*result/i;
+        if (noFlightsRx.test(body)) {
+          return JSON.stringify({ status: 'noMatch', reason: 'noFlights', found: false });
+        }
+        return JSON.stringify({ status: 'notReady', found: false });
+      }
+
+      if (baggageMissing) {
+        return JSON.stringify({ status: 'noMatch', reason: 'baggageUnavailable', found: false });
+      }
+
       if (eligible.length) {
         var best = pickBestEligible(eligible);
+        best.status = 'found';
         best.found = true;
         delete best.cardIndex;
         return JSON.stringify(best);
       }
 
-      var fallbackAmounts = [];
-      for (var fb = 0; fb < cards.length; fb++) {
-        var fa = cardPrimaryPrice(cards[fb]);
-        if (fa !== null) fallbackAmounts.push(fa);
-      }
-      if (fallbackAmounts.length) {
-        var fbBest = primaryPriceFromPrices(fallbackAmounts);
-        if (fbBest !== null) {
-          return JSON.stringify({
-            found: true,
-            amount: fbBest,
-            currency: currency
-          });
-        }
-      }
-
-      var root = resultsRoot();
-      var scopedPrimary = primaryPriceFromText(root ? (root.innerText || '') : body);
-      if (scopedPrimary === null) {
-        scopedPrimary = primaryPriceFromText(body);
-      }
-      if (scopedPrimary !== null) {
-        return JSON.stringify({
-          found: true,
-          amount: scopedPrimary,
-          currency: currency
-        });
-      }
-
-      // Check if Skyscanner explicitly says no flights found
-      var noFlightsRx = /maalesef|üzgünüz|bulamadık|no\\s*flights|couldn'?t\\s*find|0\\s*sonuç|0\\s*result/i;
-      if (noFlightsRx.test(body)) {
-        return JSON.stringify({ found: false, explicitNoFlights: true });
-      }
-
-      // Results loaded but none matched duration/time filters — fail fast.
-      if (cards.length > 0 && (maxMinutes > 0 || depFilter || arrFilter)) {
-        return JSON.stringify({ found: false, explicitNoFlights: true });
-      }
-
-      return JSON.stringify({ found: false });
+      return JSON.stringify({ status: 'noMatch', reason: 'filters', found: false });
     })();
     """
     }
