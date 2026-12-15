@@ -3,36 +3,13 @@ import Foundation
 #if canImport(WebKit)
 import WebKit
 
-public enum SkyscannerScraperError: LocalizedError {
-    case webViewUnavailable
-    case navigationFailed(String)
-    case captchaOrBlocked
-    case priceNotFound
-    case timedOut
-
-    public var errorDescription: String? {
-        switch self {
-        case .webViewUnavailable:
-            return "Web view could not start."
-        case .navigationFailed(let detail):
-            return "Page failed to load: \(detail)"
-        case .captchaOrBlocked:
-            return "Skyscanner blocked access (captcha). Open the app and try again, or wait a few minutes."
-        case .priceNotFound:
-            return "No flights match your filters for this route."
-        case .timedOut:
-            return "Timed out while loading the price."
-        }
-    }
-}
-
 @MainActor
 public final class SkyscannerWebScraper: NSObject {
     private var webView: WKWebView?
     private var continuation: CheckedContinuation<SkyscannerPriceResult, Error>?
     private var pollTask: Task<Void, Never>?
     private var options: SkyscannerSearchOptions = .turkey
-    private var startedAt = Date()
+    private var tracker = PageReadTracker(interactive: false, startedAt: .now, overallTimeout: 45)
     private let headlessTimeout: TimeInterval = 45
     private let interactiveTimeout: TimeInterval = 120
     private let pollIntervalNanoseconds: UInt64 = 2_000_000_000
@@ -63,7 +40,7 @@ public final class SkyscannerWebScraper: NSObject {
         options: SkyscannerSearchOptions = .turkey
     ) async throws -> SkyscannerPriceResult {
         self.options = options
-        startedAt = .now
+        tracker = PageReadTracker(interactive: options.interactive, startedAt: .now, overallTimeout: effectiveTimeout)
 
         let url = SkyscannerURLBuilder.flightSearchURL(
             origin: origin,
@@ -125,10 +102,6 @@ public final class SkyscannerWebScraper: NSObject {
         pollTask = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
-                if Date().timeIntervalSince(startedAt) > effectiveTimeout {
-                    finish(with: .failure(SkyscannerScraperError.timedOut))
-                    return
-                }
                 await evaluatePage()
                 try? await Task.sleep(nanoseconds: pollIntervalNanoseconds)
             }
@@ -142,21 +115,21 @@ public final class SkyscannerWebScraper: NSObject {
         do {
             let script = Self.extractPriceJavaScript(options: options)
             let json = try await webView.evaluateJavaScript(script) as? String
-            switch SkyscannerPriceParser.parseStatus(json: json ?? "", fallbackCurrency: currency) {
-            case .found(let result):
-                finish(with: .success(result))
-            case .blocked:
-                // In interactive mode, keep polling so the user can solve the challenge.
-                if !options.interactive {
-                    finish(with: .failure(SkyscannerScraperError.captchaOrBlocked))
-                }
-            case .noMatch:
-                finish(with: .failure(SkyscannerScraperError.priceNotFound))
-            case .applyingBaggage, .notReady:
-                break
-            }
+            apply(SkyscannerPriceParser.parseStatus(json: json ?? "", fallbackCurrency: currency))
         } catch {
-            // Ignore transient JS errors; polling will retry.
+            // The page is between loads; count it as not ready so the timeouts still run.
+            apply(.notReady)
+        }
+    }
+
+    private func apply(_ status: PageReadStatus) {
+        switch tracker.decide(status, at: .now) {
+        case .keepPolling:
+            break
+        case .succeed(let result):
+            finish(with: .success(result))
+        case .fail(let error):
+            finish(with: .failure(error))
         }
     }
 
@@ -557,6 +530,9 @@ public final class SkyscannerWebScraper: NSObject {
 extension SkyscannerWebScraper: WKNavigationDelegate {
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if recoverIfBouncedAwayFromTarget(webView: webView) { return }
+        if webView.url?.path.contains("/transport/flights/") == true {
+            tracker.targetPageLoaded(at: .now)
+        }
         Task { await evaluatePage() }
     }
 
@@ -662,14 +638,6 @@ extension SkyscannerWebScraper: WKNavigationDelegate {
 }
 
 #else
-
-public enum SkyscannerScraperError: LocalizedError {
-    case webViewUnavailable
-
-    public var errorDescription: String? {
-        "WebKit is not available on this platform."
-    }
-}
 
 @MainActor
 public final class SkyscannerWebScraper: NSObject {
