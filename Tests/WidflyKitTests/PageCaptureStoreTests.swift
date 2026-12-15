@@ -49,6 +49,7 @@ final class PageCaptureStoreTests: XCTestCase {
         XCTAssertTrue(PageCaptureStore.shouldCapture(SkyscannerScraperError.pageNotRecognized))
         XCTAssertTrue(PageCaptureStore.shouldCapture(SkyscannerScraperError.priceNotFound))
         XCTAssertTrue(PageCaptureStore.shouldCapture(SkyscannerScraperError.timedOut))
+        XCTAssertTrue(PageCaptureStore.shouldCapture(SkyscannerScraperError.baggageFilterUnavailable))
         XCTAssertFalse(PageCaptureStore.shouldCapture(SkyscannerScraperError.captchaOrBlocked))
         XCTAssertFalse(PageCaptureStore.shouldCapture(SkyscannerScraperError.navigationFailed("offline")))
         XCTAssertFalse(PageCaptureStore.shouldCapture(CancellationError()))

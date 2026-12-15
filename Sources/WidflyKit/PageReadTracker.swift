@@ -57,10 +57,11 @@ public struct PageReadTracker {
             guard interactive else { return .fail(.captchaOrBlocked) }
             lastBlockedAt = now
             return .keepPolling
-        case .noMatch:
+        case .noMatch(let reason):
             let since = noMatchSince ?? now
             noMatchSince = since
-            return now.timeIntervalSince(since) >= noMatchHold ? .fail(.priceNotFound) : .keepPolling
+            guard now.timeIntervalSince(since) >= noMatchHold else { return .keepPolling }
+            return .fail(reason == .baggageUnavailable ? .baggageFilterUnavailable : .priceNotFound)
         case .applyingBaggage:
             noMatchSince = nil
             return .keepPolling

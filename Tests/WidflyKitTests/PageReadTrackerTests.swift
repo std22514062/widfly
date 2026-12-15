@@ -75,4 +75,17 @@ final class PageReadTrackerTests: XCTestCase {
             "Couldn't read the results page. Skyscanner may have changed it."
         )
     }
+
+    func testMissingBaggageFilterFailsWithItsOwnError() {
+        var tracker = tracker()
+        XCTAssertEqual(tracker.decide(.noMatch(.baggageUnavailable), at: at(2)), .keepPolling)
+        XCTAssertEqual(tracker.decide(.noMatch(.baggageUnavailable), at: at(10)), .fail(.baggageFilterUnavailable))
+    }
+
+    func testBaggageFilterUnavailableMessage() {
+        XCTAssertEqual(
+            SkyscannerScraperError.baggageFilterUnavailable.errorDescription,
+            "Couldn't apply your baggage choice on Skyscanner, so no price was saved."
+        )
+    }
 }

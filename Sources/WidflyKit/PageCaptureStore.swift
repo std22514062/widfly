@@ -24,7 +24,7 @@ public struct PageCaptureStore {
     public static func shouldCapture(_ error: Error) -> Bool {
         guard let error = error as? SkyscannerScraperError else { return false }
         switch error {
-        case .pageNotRecognized, .priceNotFound, .timedOut:
+        case .pageNotRecognized, .priceNotFound, .baggageFilterUnavailable, .timedOut:
             return true
         case .webViewUnavailable, .navigationFailed, .captchaOrBlocked:
             return false
