@@ -83,6 +83,7 @@ final class RefreshSession: Identifiable {
                 statusMessage = progressPrefix + "✓ \(flight.routeLabel) — \(priceText)"
             } catch {
                 if isCancelled { break }
+                await capturePageIfUseful(for: flight, error: error)
                 updated.applyError(error.localizedDescription)
                 statusMessage = progressPrefix + "✗ \(flight.routeLabel): \(error.localizedDescription)"
                 hasError = true
@@ -92,6 +93,16 @@ final class RefreshSession: Identifiable {
 
         isCompleted = true
         onCompleted()
+    }
+
+    /// Saves the page that couldn't be read before the next route replaces it.
+    /// Never changes the refresh outcome: a failed save is ignored.
+    private func capturePageIfUseful(for flight: TrackedFlight, error: Error) async {
+        guard PageCaptureStore.shouldCapture(error),
+              let store = PageCaptureStore.appDefault(),
+              let html = await scraper.pageSnapshot() else { return }
+        let reason = (error as? SkyscannerScraperError).map { "\($0)" } ?? "error"
+        try? store.save(html: html, label: "\(flight.origin)-\(flight.destination)-\(reason)", at: .now)
     }
 
     func cancel() {

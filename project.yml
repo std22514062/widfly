@@ -28,6 +28,8 @@ targets:
       properties:
         CFBundleDisplayName: Widfly
         UILaunchStoryboardName: LaunchScreen
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
     attributes:
       SystemCapabilities:
         com.apple.ApplicationGroups.iOS:
