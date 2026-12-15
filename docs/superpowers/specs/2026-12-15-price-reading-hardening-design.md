@@ -70,3 +70,24 @@ Widfly gets every fare by reading Skyscanner's results page in a web view. That 
 - Removing the card-price fallback even for routes without filters. If no card yields duration and price together, the page is not understood well enough to trust a number.
 - Treating a missing baggage control as an unmet filter.
 - The capture folder, the limit of 10 captures and the CLI flag name.
+
+## Follow-up: baggage through the search address (approved 2026-12-15)
+
+The live check found that the script never applied baggage. Skyscanner's baggage checkboxes only render inside the "Filtre" panel, so the script found nothing to click. Exploring the live site showed the filter lives in the address:
+
+| Choice | Query parameter |
+|---|---|
+| Cabin bag | `fare-attributes=cabin-bag` |
+| Checked bag | `fare-attributes=checked-bag` |
+| Both | `fare-attributes=checked-bag,cabin-bag` (the order Skyscanner itself writes) |
+
+A freshly loaded page with the parameter opens with the matching checkbox ticked and filtered results (IST–AMS 2027-01-20: 89 → 87 results).
+
+**Design:**
+- `SkyscannerURLBuilder.flightSearchURL` adds `fare-attributes` when the baggage selection isn't light. The refresh and the "open on Skyscanner" link both use it.
+- The script no longer clicks anything. When baggage is requested, it checks that the page's own address carries every requested token, and reports `noMatch(baggageUnavailable)` if one is missing, e.g. after a redirect dropped it.
+- `applyingBaggage` is removed, since nothing produces it any more.
+
+**Approaches considered:**
+- Clicking through the Filtre panel. Rejected as fragile: the panel's content depends on screen width, and that is exactly why the old code failed.
+- Address parameter. Chosen: it is Skyscanner's own shareable search address.

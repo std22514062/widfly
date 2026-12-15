@@ -203,3 +203,25 @@
   - If a captcha appears, stop and ask the user to solve it.
 - [ ] Run `swift run widfly-scraper IST AMS <date 30 days out> --save-page /tmp/widfly-page.html`. Confirm the file exists, then copy it into `Tests/Fixtures/Captured/` and run `swift test`.
 - [ ] Restore the backup if it changed, and report the results.
+
+### Task 8: Baggage through the search address
+
+**Files:**
+- Modify: `Sources/WidflyKit/SkyscannerURLBuilder.swift`, `Sources/WidflyKit/SkyscannerWebScraper.swift`, `Sources/WidflyKit/SkyscannerPriceParser.swift`, `Sources/WidflyKit/PageReadTracker.swift`
+- Modify: `Tests/WidflyKitTests/PageScriptHarness.swift` (`load(html:baseURL:)`), the fixture tests, the tracker tests, `CapturedPageTests.swift` and the captured-pages README
+- Create: `Tests/WidflyKitTests/SkyscannerURLBuilderTests.swift`
+
+**Interfaces:**
+- `flightSearchURL` adds `URLQueryItem(name: "fare-attributes", value:)` with `"cabin-bag"`, `"checked-bag"` or `"checked-bag,cabin-bag"`, and no item for light baggage.
+- `PageScriptHarness.load(html: String, baseURL: URL? = nil)`.
+- `PageReadStatus.applyingBaggage` is removed.
+
+- [ ] **Step 1: Write the tests.**
+  - Builder tests: `testLightBaggageAddsNoFareAttributes`, `testCabinBagAddsFareAttribute`, `testCheckedBagAddsFareAttribute`, `testBothBagsAddBothFareAttributes`.
+  - Fixture tests: `testBaggageInAddressIsAccepted`, where a cabin route's page is loaded at its built URL and gives `.found`.
+  - `testBaggageMissingFromAddressIsNoMatch`, where a cabin route's page is loaded at a light URL and gives `.noMatch(.baggageUnavailable)`.
+  - Remove the click tests.
+- [ ] **Step 2:** Run `swift test`. Expected: the builder and address tests fail.
+- [ ] **Step 3:** Implement the change and remove the click code and `applyingBaggage`.
+- [ ] **Step 4:** Run `swift test`, build the app with ad-hoc signing (never `CODE_SIGNING_ALLOWED=NO` for a simulator install), and run `widfly-scraper` with a cabin bag against the live site.
+- [ ] **Step 5:** Commit with the message "apply baggage through Skyscanner's search address".
