@@ -67,6 +67,22 @@ public final class SkyscannerWebScraper: NSObject {
         }
     }
 
+    /// The current page as rendered HTML, with scripts, noscript blocks and iframes removed.
+    /// Used to save a failed results page so it can become a test fixture.
+    public func pageSnapshot() async -> String? {
+        guard let webView else { return nil }
+        return try? await webView.evaluateJavaScript(Self.snapshotJavaScript) as? String
+    }
+
+    static let snapshotJavaScript = """
+    (function() {
+      var clone = document.documentElement.cloneNode(true);
+      var drop = clone.querySelectorAll('script, noscript, iframe');
+      for (var i = 0; i < drop.length; i++) { drop[i].parentNode.removeChild(drop[i]); }
+      return '<!DOCTYPE html>\\n' + clone.outerHTML;
+    })();
+    """
+
     public func cancel() {
         pollTask?.cancel()
         pollTask = nil

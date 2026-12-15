@@ -129,4 +129,23 @@ final class PageScriptFixtureTests: XCTestCase {
         let status = try await status(of: page("<p>Otel ₺2.500 gecelik</p>"), options())
         XCTAssertEqual(status, .notReady)
     }
+
+    // MARK: - Snapshot
+
+    func testSnapshotStripsScriptsAndKeepsCards() async throws {
+        let html = page(
+            card()
+                + "<script>var secret = 1;</script>"
+                + "<noscript>enable js</noscript>"
+                + #"<iframe src="about:blank"></iframe>"#
+        )
+        let snapshot = try await harness.evaluate(SkyscannerWebScraper.snapshotJavaScript, onHTML: html) as? String
+
+        let text = try XCTUnwrap(snapshot)
+        XCTAssertTrue(text.hasPrefix("<!DOCTYPE html>"))
+        XCTAssertTrue(text.contains("₺3.139"))
+        XCTAssertFalse(text.contains("secret"))
+        XCTAssertFalse(text.contains("<noscript"))
+        XCTAssertFalse(text.contains("<iframe"))
+    }
 }

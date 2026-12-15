@@ -11,10 +11,14 @@ func run() async {
     guard args.count >= 3 else {
         fputs(
             """
-            Usage:   widfly-scraper <ORIGIN> <DESTINATION> <YYYY-MM-DD> [--headless] [--max-hours N]
+            Usage:   widfly-scraper <ORIGIN> <DESTINATION> <YYYY-MM-DD> [--headless] [--max-hours N] [--save-page PATH]
             Example: widfly-scraper IST AMS 2026-06-15
                      widfly-scraper IST AMS 2026-06-15 --max-hours 8
                      widfly-scraper IST AMS 2026-06-15 --headless --max-hours 10
+                     widfly-scraper IST AMS 2026-06-15 --save-page ~/Desktop/ist-ams.html
+
+            --save-page writes the results page, without scripts, to PATH after the
+            fetch, whether it succeeded or not. Saved pages can become test fixtures.
 
             Defaults: interactive window, max-hours = 8.
 
@@ -48,6 +52,10 @@ func run() async {
        let v = Double(args[i + 1]) {
         maxHours = v
     }
+    var savePagePath: String?
+    if let i = args.firstIndex(of: "--save-page"), i + 1 < args.count {
+        savePagePath = NSString(string: args[i + 1]).expandingTildeInPath
+    }
     var options = SkyscannerSearchOptions.turkey
     options.interactive = !headless
     options.maxDurationMinutes = maxHours > 0 ? Int(maxHours * 60) : nil
@@ -72,6 +80,20 @@ func run() async {
         window = win
     }
 
+    func savePageIfRequested() async {
+        guard let savePagePath else { return }
+        guard let html = await scraper.pageSnapshot() else {
+            fputs("Could not read the page to save it.\n", stderr)
+            return
+        }
+        do {
+            try html.write(toFile: savePagePath, atomically: true, encoding: .utf8)
+            fputs("Saved page to \(savePagePath)\n", stderr)
+        } catch {
+            fputs("Could not save page: \(error.localizedDescription)\n", stderr)
+        }
+    }
+
     do {
         let result = try await scraper.fetchLowestPrice(
             origin: origin,
@@ -79,10 +101,12 @@ func run() async {
             departureDate: date,
             options: options
         )
+        await savePageIfRequested()
         window?.orderOut(nil)
         print(PriceFormatting.string(amount: result.amount, currency: result.currency))
         exit(0)
     } catch {
+        await savePageIfRequested()
         window?.orderOut(nil)
         fputs("Error: \(error.localizedDescription)\n", stderr)
         exit(2)
