@@ -13,6 +13,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "WidflyKit"),
+        .testTarget(name: "WidflyKitTests", dependencies: ["WidflyKit"]),
         .executableTarget(
             name: "widfly-scraper",
             dependencies: ["WidflyKit"],

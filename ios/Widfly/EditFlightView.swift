@@ -105,14 +105,13 @@ struct EditFlightView: View {
         guard let resolvedOrigin = AirportLookup.resolve(origin),
               let resolvedDestination = AirportLookup.resolve(destination) else { return }
 
-        if flight.effectiveBaggage != baggage {
-            flight.bookingURL = nil
-        }
-        flight.origin = resolvedOrigin.code
-        flight.destination = resolvedDestination.code
-        flight.departureDate = departureDate
-        flight.maxDurationMinutes = limitDuration ? Int(maxHours * 60) : nil
-        flight.baggage = baggage
+        flight.updateSearch(
+            origin: resolvedOrigin.code,
+            destination: resolvedDestination.code,
+            departureDate: departureDate,
+            maxDurationMinutes: limitDuration ? Int(maxHours * 60) : nil,
+            baggage: baggage
+        )
 
         onSave(flight)
         dismiss()

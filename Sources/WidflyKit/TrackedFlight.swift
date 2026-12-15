@@ -129,6 +129,45 @@ public struct TrackedFlight: Identifiable, Codable, Equatable, Sendable {
         lastError = nil
     }
 
+    /// Changes what this entry searches for. A fetched result only describes the search it came
+    /// from, so it is dropped when the route, day, or filters change.
+    public mutating func updateSearch(
+        origin: String,
+        destination: String,
+        departureDate: Date,
+        maxDurationMinutes: Int?,
+        baggage: BaggageSelection
+    ) {
+        let isSameSearch = origin == self.origin
+            && destination == self.destination
+            && Calendar.current.isDate(departureDate, inSameDayAs: self.departureDate)
+            && maxDurationMinutes == self.maxDurationMinutes
+            && baggage == effectiveBaggage
+
+        self.origin = origin
+        self.destination = destination
+        self.departureDate = departureDate
+        self.maxDurationMinutes = maxDurationMinutes
+        self.baggage = baggage
+
+        if !isSameSearch {
+            clearFetchedResult()
+        }
+    }
+
+    private mutating func clearFetchedResult() {
+        lastPrice = nil
+        previousPrice = nil
+        lastUpdated = nil
+        lastError = nil
+        bookingURL = nil
+        departureTime = nil
+        arrivalTime = nil
+        durationMinutes = nil
+        stopsSummary = nil
+        airlineName = nil
+    }
+
     public mutating func applyError(_ message: String) {
         lastError = message
     }
