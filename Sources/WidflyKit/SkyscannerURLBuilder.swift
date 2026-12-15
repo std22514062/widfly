@@ -48,12 +48,12 @@ public enum SkyscannerURLBuilder {
     departureDate: Date,
     options: SkyscannerSearchOptions = .turkey
   ) -> URL {
-    let from = origin.lowercased()
-    let to = destination.lowercased()
+    let from = sanitizeIATACode(origin)
+    let to = sanitizeIATACode(destination)
     let yymmdd = datePathComponent(departureDate)
     var components = URLComponents()
     components.scheme = "https"
-    components.host = options.marketHost
+    components.host = sanitizedHost(options.marketHost)
     components.path = "/transport/flights/\(from)/\(to)/\(yymmdd)/"
     components.queryItems = [
       URLQueryItem(name: "adults", value: "\(options.adults)"),
@@ -66,7 +66,22 @@ public enum SkyscannerURLBuilder {
       URLQueryItem(name: "currency", value: options.currency),
       URLQueryItem(name: "locale", value: options.locale),
     ]
-    return components.url!
+    return components.url ?? URL(string: "https://www.skyscanner.com.tr/")!
+  }
+
+  private static func sanitizeIATACode(_ raw: String) -> String {
+    String(raw.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.prefix(8))
+  }
+
+  private static func sanitizedHost(_ raw: String) -> String {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    var test = URLComponents()
+    test.scheme = "https"
+    test.host = trimmed
+    if let url = test.url, SkyscannerBookingURL.isAllowedSkyscannerURL(url) {
+      return trimmed
+    }
+    return "www.skyscanner.com.tr"
   }
 
   private static func datePathComponent(_ date: Date) -> String {

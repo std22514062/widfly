@@ -193,6 +193,16 @@ public final class SkyscannerWebScraper: NSObject {
         }
     }
 
+    private static func jsonLiteral(_ object: [String: Any]) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: []),
+              let raw = String(data: data, encoding: .utf8) else {
+            return "{}"
+        }
+        return raw
+            .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
+            .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
+    }
+
     private static func extractPriceJavaScript(
         currency: String,
         maxDurationMinutes: Int?,
@@ -201,20 +211,23 @@ public final class SkyscannerWebScraper: NSObject {
         includeCabinBag: Bool,
         includeCheckedBag: Bool
     ) -> String {
-        let safeCurrency = currency.replacingOccurrences(of: "'", with: "")
-        let maxValue = maxDurationMinutes.map(String.init) ?? "0"
-        let depFilter = departureTimeFilter ?? ""
-        let arrFilter = arrivalTimeFilter ?? ""
-        let wantCabin = includeCabinBag ? "true" : "false"
-        let wantChecked = includeCheckedBag ? "true" : "false"
+        let configJSON = jsonLiteral([
+            "currency": currency,
+            "maxMinutes": maxDurationMinutes ?? 0,
+            "depFilter": departureTimeFilter ?? "",
+            "arrFilter": arrivalTimeFilter ?? "",
+            "wantCabinBag": includeCabinBag,
+            "wantCheckedBag": includeCheckedBag,
+        ])
         return """
     (function() {
-      var currency = '\(safeCurrency)';
-      var maxMinutes = \(maxValue);
-      var depFilter = '\(depFilter)';
-      var arrFilter = '\(arrFilter)';
-      var wantCabinBag = \(wantCabin);
-      var wantCheckedBag = \(wantChecked);
+      var cfg = \(configJSON);
+      var currency = String(cfg.currency || 'TRY');
+      var maxMinutes = Number(cfg.maxMinutes) || 0;
+      var depFilter = String(cfg.depFilter || '');
+      var arrFilter = String(cfg.arrFilter || '');
+      var wantCabinBag = Boolean(cfg.wantCabinBag);
+      var wantCheckedBag = Boolean(cfg.wantCheckedBag);
 
       function timeMatches(timeStr, filterToken) {
         if (!filterToken) return true;
@@ -435,7 +448,12 @@ public final class SkyscannerWebScraper: NSObject {
 
       function absoluteURL(href) {
         if (!href) return null;
-        try { return new URL(href, window.location.href).href; } catch (e) { return null; }
+        try {
+          var parsed = new URL(href, window.location.href);
+          if (parsed.protocol !== 'https:') return null;
+          if (!/(?:^|\\.)skyscanner\\.[a-z.]{2,}$/i.test(parsed.hostname)) return null;
+          return parsed.href;
+        } catch (e) { return null; }
       }
 
       function bookingURLFor(el) {
@@ -640,7 +658,19 @@ extension SkyscannerWebScraper: WKNavigationDelegate {
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
-        let rawURL = navigationAction.request.url?.absoluteString ?? ""
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.cancel)
+            return
+        }
+
+        let scheme = url.scheme?.lowercased() ?? ""
+        let isAboutBlank = url.absoluteString == "about:blank"
+        guard scheme == "https" || isAboutBlank else {
+            decisionHandler(.cancel)
+            return
+        }
+
+        let rawURL = url.absoluteString
         let lowered = rawURL.lowercased()
         let isCaptcha = lowered.contains("captcha") || lowered.contains("/px/")
         if isCaptcha { sawCaptcha = true }
@@ -650,7 +680,35 @@ extension SkyscannerWebScraper: WKNavigationDelegate {
             decisionHandler(.cancel)
             return
         }
+
+        if navigationAction.targetFrame?.isMainFrame != false, !isAboutBlank {
+            guard Self.isAllowedNavigationURL(url) else {
+                decisionHandler(.cancel)
+                return
+            }
+        }
+
         decisionHandler(.allow)
+    }
+
+    private static func isAllowedNavigationURL(_ url: URL) -> Bool {
+        if SkyscannerBookingURL.isAllowedSkyscannerURL(url) {
+            return true
+        }
+        guard let host = url.host?.lowercased() else { return false }
+        let challengeSuffixes = [
+            "px-cdn.net",
+            "px-cloud.net",
+            "perimeterx.net",
+            "humansecurity.com",
+            "hcaptcha.com",
+            "arkoselabs.com",
+            "recaptcha.net",
+            "gstatic.com",
+        ]
+        return challengeSuffixes.contains { suffix in
+            host == suffix || host.hasSuffix(".\(suffix)")
+        }
     }
 }
 

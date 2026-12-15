@@ -24,8 +24,15 @@ func run() async {
         exit(1)
     }
 
-    let origin = args[0]
-    let destination = args[1]
+    let origin = args[0].trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    let destination = args[1].trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    let isValidIATA: (String) -> Bool = { code in
+        code.count == 3 && code.unicodeScalars.allSatisfy { CharacterSet.letters.contains($0) && $0.isASCII }
+    }
+    guard isValidIATA(origin), isValidIATA(destination) else {
+        fputs("Invalid airport code. Use 3-letter IATA codes (e.g. IST AMS).\n", stderr)
+        exit(1)
+    }
     let formatter = DateFormatter()
     formatter.calendar = Calendar(identifier: .gregorian)
     formatter.locale = Locale(identifier: "en_US_POSIX")

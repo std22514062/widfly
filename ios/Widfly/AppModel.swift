@@ -120,7 +120,8 @@ final class AppModel {
     }
 
     func updateBookingURL(for flight: TrackedFlight, url: URL) {
-        guard let i = flights.firstIndex(where: { $0.id == flight.id }) else { return }
+        guard SkyscannerBookingURL.isAllowedSkyscannerURL(url),
+              let i = flights.firstIndex(where: { $0.id == flight.id }) else { return }
         flights[i].bookingURL = url.absoluteString
         persist()
     }

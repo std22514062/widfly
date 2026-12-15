@@ -59,20 +59,34 @@ enum AirlineBrandResolver {
             .replacingOccurrences(of: " airways", with: "")
             .replacingOccurrences(of: " air", with: "")
             .replacingOccurrences(of: " ", with: "")
-        guard !stripped.isEmpty else { return nil }
-        return "\(stripped).com"
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-")
+        let safeSlug = String(stripped.unicodeScalars.filter { allowed.contains($0) })
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        guard !safeSlug.isEmpty, safeSlug.count <= 63 else { return nil }
+        return "\(safeSlug).com"
     }
 
     static func clearbitURL(for airlineName: String, size: CGFloat) -> URL? {
         guard let domain = domain(for: airlineName) else { return nil }
-        let host = domain.addingPercentEncoding(withAllowedCharacters: .urlHostAllowed) ?? domain
-        return URL(string: "https://logo.clearbit.com/\(host)?size=\(Int(size * 3))")
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "logo.clearbit.com"
+        components.path = "/\(domain)"
+        components.queryItems = [URLQueryItem(name: "size", value: "\(Int(size * 3))")]
+        return components.url
     }
 
     static func faviconURL(for airlineName: String) -> URL? {
         guard let domain = domain(for: airlineName) else { return nil }
-        let host = domain.addingPercentEncoding(withAllowedCharacters: .urlHostAllowed) ?? domain
-        return URL(string: "https://www.google.com/s2/favicons?domain=\(host)&sz=128")
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "www.google.com"
+        components.path = "/s2/favicons"
+        components.queryItems = [
+            URLQueryItem(name: "domain", value: domain),
+            URLQueryItem(name: "sz", value: "128"),
+        ]
+        return components.url
     }
 }
 

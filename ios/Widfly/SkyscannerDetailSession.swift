@@ -15,10 +15,11 @@ final class SkyscannerDetailSession: Identifiable {
     var didFail = false
 
     private var webViewStorage: WKWebView?
+    private let navigationGuard = DetailNavigationGuard()
     private var selectionAttempts = 0
     private var pollTask: Task<Void, Never>?
 
-  var webView: WKWebView {
+    var webView: WKWebView {
         if let webViewStorage { return webViewStorage }
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
@@ -29,6 +30,7 @@ final class SkyscannerDetailSession: Identifiable {
         let view = WKWebView(frame: .init(x: 0, y: 0, width: 390, height: 800), configuration: configuration)
         view.customUserAgent =
             "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        view.navigationDelegate = navigationGuard
         webViewStorage = view
         return view
     }
@@ -101,8 +103,12 @@ final class SkyscannerDetailSession: Identifiable {
     }
 
     private func detailURL(from url: URL) -> URL? {
+        guard SkyscannerBookingURL.isAllowedSkyscannerURL(url) else {
+            return nil
+        }
+
         let raw = url.absoluteString
-        if raw.contains("/config/"),
+        if url.path.contains("/config/"),
            SkyscannerBookingURL.matches(flight: flight, urlString: raw) {
             return url
         }
@@ -112,7 +118,14 @@ final class SkyscannerDetailSession: Identifiable {
         }
 
         let suffix = raw[detailsRange.upperBound...]
-        guard let configID = suffix.split(separator: "/").first, !configID.isEmpty else {
+        guard let rawConfigID = suffix.split(separator: "/").first,
+              !rawConfigID.isEmpty else {
+            return nil
+        }
+        let configID = String(rawConfigID)
+        let allowedChars = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.:")
+        guard !configID.contains(".."),
+              configID.unicodeScalars.allSatisfy({ allowedChars.contains($0) }) else {
             return nil
         }
 
@@ -159,7 +172,8 @@ final class SkyscannerDetailSession: Identifiable {
             let value = try await webView.evaluateJavaScript(script)
             if let urlString = value as? String,
                let url = URL(string: urlString),
-               urlString.contains("/config/"),
+               SkyscannerBookingURL.isAllowedSkyscannerURL(url),
+               url.path.contains("/config/"),
                SkyscannerBookingURL.matches(flight: flight, urlString: urlString) {
                 resolve(url)
                 return true
@@ -179,6 +193,16 @@ final class SkyscannerDetailSession: Identifiable {
         return false
     }
 
+    private static func jsonLiteral(_ object: [String: Any]) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: []),
+              let raw = String(data: data, encoding: .utf8) else {
+            return "{}"
+        }
+        return raw
+            .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
+            .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
+    }
+
     private static func selectFlightJavaScript(
         departureTime: String?,
         arrivalTime: String?,
@@ -186,23 +210,31 @@ final class SkyscannerDetailSession: Identifiable {
         airlineName: String?,
         price: Decimal?
     ) -> String {
-        let departure = departureTime ?? ""
-        let arrival = arrivalTime ?? ""
-        let duration = durationMinutes.map(String.init) ?? ""
-        let airline = airlineName ?? ""
-        let priceText = price.map { NSDecimalNumber(decimal: $0).stringValue } ?? ""
+        let configJSON = jsonLiteral([
+            "departure": departureTime ?? "",
+            "arrival": arrivalTime ?? "",
+            "duration": durationMinutes.map(String.init) ?? "",
+            "airline": airlineName ?? "",
+            "priceText": price.map { NSDecimalNumber(decimal: $0).stringValue } ?? "",
+        ])
 
         return """
         (function() {
-          var departure = '\(departure)';
-          var arrival = '\(arrival)';
-          var duration = '\(duration)';
-          var airline = '\(airline)';
-          var priceText = '\(priceText)';
+          var cfg = \(configJSON);
+          var departure = String(cfg.departure || '');
+          var arrival = String(cfg.arrival || '');
+          var duration = String(cfg.duration || '');
+          var airline = String(cfg.airline || '');
+          var priceText = String(cfg.priceText || '');
 
           function absoluteURL(href) {
             if (!href) return null;
-            try { return new URL(href, window.location.href).href; } catch (e) { return null; }
+            try {
+              var parsed = new URL(href, window.location.href);
+              if (parsed.protocol !== 'https:') return null;
+              if (!/(?:^|\\.)skyscanner\\.[a-z.]{2,}$/i.test(parsed.hostname)) return null;
+              return parsed.href;
+            } catch (e) { return null; }
           }
 
           function durationMatches(text) {
@@ -283,5 +315,31 @@ final class SkyscannerDetailSession: Identifiable {
           return JSON.stringify({ status: 'noMatch' });
         })();
         """
+    }
+}
+
+private final class DetailNavigationGuard: NSObject, WKNavigationDelegate {
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.cancel)
+            return
+        }
+        let scheme = url.scheme?.lowercased() ?? ""
+        let isAboutBlank = url.absoluteString == "about:blank"
+        guard scheme == "https" || isAboutBlank else {
+            decisionHandler(.cancel)
+            return
+        }
+        if navigationAction.targetFrame?.isMainFrame != false, !isAboutBlank {
+            guard SkyscannerBookingURL.isAllowedSkyscannerURL(url) else {
+                decisionHandler(.cancel)
+                return
+            }
+        }
+        decisionHandler(.allow)
     }
 }

@@ -43,10 +43,18 @@ public enum SkyscannerPriceParser {
 
         if let amount = decimal(from: object["amount"]) {
             let currency = (object["currency"] as? String) ?? fallbackCurrency
+            let rawBookingURL = nonEmptyString(from: object["bookingURL"])
+            let validatedBookingURL: String? = rawBookingURL.flatMap { raw in
+                guard let url = URL(string: raw),
+                      SkyscannerBookingURL.isAllowedSkyscannerURL(url) else {
+                    return nil
+                }
+                return raw
+            }
             return SkyscannerPriceResult(
                 amount: amount,
                 currency: currency,
-                bookingURL: nonEmptyString(from: object["bookingURL"]),
+                bookingURL: validatedBookingURL,
                 departureTime: nonEmptyString(from: object["departureTime"]),
                 arrivalTime: nonEmptyString(from: object["arrivalTime"]),
                 durationMinutes: int(from: object["durationMinutes"]),
