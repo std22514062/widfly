@@ -149,15 +149,16 @@ final class AppModel {
             } else {
                 self.statusMessage = nil
             }
-            WidgetCenter.shared.reloadAllTimelines()
         }
 
         activeSession = session
     }
 
+    /// Saves the flights, then reloads the widget, which only reads this saved copy.
     private func persist() {
         do {
             _ = try FlightStore.save(flights)
+            WidgetCenter.shared.reloadAllTimelines()
         } catch {
             statusMessage = "Save failed: \(error.localizedDescription)"
         }
